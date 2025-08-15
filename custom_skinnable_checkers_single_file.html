@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Custom-Skinnable Checkers</title>
+<style>
+  :root {
+    --bg: #0d0f14;
+    --panel: #151a22;
+    --text: #e7ecf3;
+    --muted: #a5b0c0;
+    --accent: #6ea8fe;
+    --danger: #ff6b6b;
+    --board-light: #e6e6e6;
+    --board-dark: #3a4757;
+    --highlight: #ffd166;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    background: radial-gradient(1200px 800px at 20% -10%, #1b2230 0%, var(--bg) 60%);
+    color: var(--text);
+    display: grid; place-items: start center; gap: 18px;
+  }
+  header { width: min(1100px, 94vw); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { font-size: clamp(18px, 2.4vw, 28px); margin: 0; letter-spacing: 0.3px; font-weight: 700; }
+  .badge { padding: 6px 10px; border-radius: 999px; background: #243044; color: var(--muted); font-size: 12px; }
+
+  .wrap { width: min(1100px, 94vw); display: grid; grid-template-columns: 1fr 320px 320px; gap: 18px; }
+  @media (max-width: 1150px){ .wrap { grid-template-columns: 1fr; } }
+
+  .card {
+    background: linear-gradient(180deg, #121721, var(--panel));
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 16px; padding: 16px; box-shadow: 0 20px 50px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.04);
+  }
+
+  /* BOARD */
+  .board {
+    width: min(90vmin, 640px); aspect-ratio: 1/1; margin: 0 auto; position: relative;
+    display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+    border-radius: 14px; overflow: hidden; border: 1px solid rgba(255,255,255,0.08);
+  }
+  .square { position: relative; display: grid; place-items: center; font-size: 0; }
+  .square.light { background: var(--board-light); }
+  .square.dark  { background: var(--board-dark); }
+
+  .move-dot { width: 30%; aspect-ratio: 1/1; border-radius: 999px; outline: 3px solid rgba(0,0,0,0.2); background: var(--highlight); box-shadow: 0 2px 0 rgba(0,0,0,0.25); pointer-events: none; }
+  .capture-ring { position: absolute; inset: 10%; border: 4px dashed var(--danger); border-radius: 16px; pointer-events: none; }
+
+  .piece {
+    width: 82%; aspect-ratio: 1/1; border-radius: 999px; position: relative; cursor: pointer;
+    display: grid; place-items: center; user-select: none; transition: transform 120ms ease, box-shadow 120ms ease;
+    box-shadow: 0 8px 16px rgba(0,0,0,0.35), inset 0 2px 0 rgba(255,255,255,0.12);
+    background-size: cover; background-position: center; background-repeat: no-repeat;
+  }
+  .piece:hover { transform: translateY(-2px); }
+  .piece.red   { background-image: radial-gradient(60% 60% at 50% 35%, #ff8888, #d83b3b 60%, #a61f1f 100%); }
+  .piece.black { background-image: radial-gradient(60% 60% at 50% 35%, #b7c1d1, #6c7a8d 60%, #475466 100%); }
+
+  /* Skin overrides via CSS variables set inline */
+  .piece.red.has-skin   { background-image: var(--skin-red) !important; }
+  .piece.black.has-skin { background-image: var(--skin-black) !important; }
+
+  .selected { outline: 4px solid var(--accent); outline-offset: -4px; }
+  .king::after {
+    content: "★"; font-size: 28px; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+    filter: drop-shadow(0 2px 2px rgba(0,0,0,0.5));
+  }
+
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  button, input[type="text"] {
+    background: #1e2532; color: var(--text); border: 1px solid rgba(255,255,255,0.08);
+    padding: 10px 12px; border-radius: 10px; font-size: 14px;
+  }
+  button { cursor: pointer; }
+  button.primary { background: #2b3547; }
+  .status { margin-left: auto; color: var(--muted); font-size: 14px; }
+
+  .panel h3 { margin: 8px 0 10px; font-size: 16px; color: var(--text); }
+  .panel small { color: var(--muted); }
+  .panel .row { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 8px 0 12px; }
+  .panel label { font-size: 12px; color: var(--muted); }
+  .panel .hint { font-size: 12px; color: var(--muted); }
+
+  .footer { width: min(1100px, 94vw); color: var(--muted); font-size: 12px; text-align: center; margin-top: 2px; }
+  a { color: #9ec1ff; text-decoration: none; }
+
+  /* --- FX Overlay Root (persistent across renders) --- */
+  .fx-root { position: fixed; inset: 0; pointer-events: none; z-index: 9999; }
+
+  /* --- Move & Capture Animations --- */
+  .splash { position: absolute; inset: 12%; border: 6px solid rgba(255,255,255,0.9); border-radius: 999px; animation: splashAnim 520ms ease-out forwards; pointer-events: none; mix-blend-mode: screen; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.35)); }
+  @keyframes splashAnim { 0% { transform: scale(0.2); opacity: 0.95; } 60% { opacity: 0.85; } 100% { transform: scale(1.7); opacity: 0; } }
+
+  .bubbles { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+  .bubbles .bubble { position: absolute; bottom: 20%; left: 50%; width: 8px; height: 8px; background: white; border-radius: 999px; opacity: 0.92; animation: bubbleRise 900ms ease-out forwards; box-shadow: 0 1px 2px rgba(0,0,0,0.2); }
+  @keyframes bubbleRise { 0% { transform: translate(-50%, 0) scale(1); opacity: 0.9; } 70% { opacity: 0.7; } 100% { transform: translate(-50%, -120%) scale(0.9); opacity: 0; } }
+
+  /* Diagnostics */
+  pre#testOut { background:#0e1420; border:1px solid rgba(255,255,255,0.08); padding:12px; border-radius:10px; max-height:240px; overflow:auto; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Checkers — Custom Sprite Edition</h1>
+    <span class="badge">2‑Player • Standard Rules • Forced Captures</span>
+  </header>
+
+  <div class="wrap">
+    <!-- BOARD CARD -->
+    <section class="card">
+      <div class="toolbar">
+        <button id="newGame" class="primary" title="Start a fresh match">New Game</button>
+        <button id="flipBoard" title="Rotate the board 180° for the next player">Flip Board</button>
+        <span class="status" id="status">Loading…</span>
+      </div>
+      <div id="board" class="board" role="grid" aria-label="Checkers board"></div>
+    </section>
+
+    <!-- CONTROL PANEL -->
+    <aside class="card panel">
+      <h3>Piece Skins (Optional)</h3>
+      <small>Paste image URLs for each side. Transparent PNG/SVG at ~256×256 works well. Leave blank to use built‑in glossy pieces.</small>
+      <div class="row">
+        <label for="redUrl">Red piece image URL</label>
+        <input type="text" id="redUrl" placeholder="https://…/red.png" />
+      </div>
+      <div class="row">
+        <label for="blackUrl">Black piece image URL</label>
+        <input type="text" id="blackUrl" placeholder="https://…/black.png" />
+      </div>
+      <div class="row" style="display:flex; gap:8px;">
+        <button id="applySkins" class="primary">Apply Skins</button>
+        <button id="clearSkins">Clear</button>
+      </div>
+      <div class="hint">Tip: Images are applied as CSS <code>background-image</code>. They should have transparent backgrounds and centered artwork.</div>
+
+      <h3 style="margin-top:18px;">How to Play</h3>
+      <small>
+        Red moves first. Click a piece to see its legal moves. Captures are <b>mandatory</b> when available.
+        Multi‑jump chains are supported. Pieces are kinged on the far row.
+      </small>
+    </aside>
+
+    <!-- DIAGNOSTICS / TESTS -->
+    <aside class="card panel">
+      <h3>Diagnostics & Tests</h3>
+      <small>This app has zero Web3/MetaMask dependencies. Use this to validate rules/UX.</small>
+      <div class="row" style="display:flex; gap:8px;">
+        <button id="runTests" class="primary">Run Tests</button>
+        <button id="toggleTestMode">Toggle Test Mode</button>
+      </div>
+      <div class="hint">Test Mode removes animation delays and cleans up effects immediately for deterministic tests.</div>
+      <pre id="testOut">(no tests run yet)</pre>
+    </aside>
+  </div>
+
+  <div class="footer">Made for local hot‑seat play. No tracking, no servers — everything runs in your browser.</div>
+
+<script>
+'use strict';
+(function(){
+  // No web3 needed; app is self-contained
+  const SIZE = 8;
+  const RED = 'r';
+  const BLACK = 'b';
+  const TEST = { mode:false };
+
+  /** @typedef {{color:'r'|'b', king:boolean}} Piece */
+  /** @type {(Piece|null)[][]} */
+  let board = [];
+  let current = RED; // Red starts
+  let selected = null; // {r,c}
+  let flipped = false;
+
+  const boardEl = document.getElementById('board');
+  const statusEl = document.getElementById('status');
+  const testOut = document.getElementById('testOut');
+
+  const controls = {
+    newGame: document.getElementById('newGame'),
+    flip: document.getElementById('flipBoard'),
+    redUrl: document.getElementById('redUrl'),
+    blackUrl: document.getElementById('blackUrl'),
+    apply: document.getElementById('applySkins'),
+    clear: document.getElementById('clearSkins'),
+    runTests: document.getElementById('runTests'),
+    toggleTestMode: document.getElementById('toggleTestMode')
+  };
+
+  function initBoard(){
+    board = Array.from({length: SIZE}, () => Array.from({length: SIZE}, () => null));
+    for(let r=0;r<SIZE;r++){
+      for(let c=0;c<SIZE;c++){
+        const isDark = (r + c) % 2 === 1;
+        if(!isDark) continue;
+        if(r < 3) board[r][c] = {color: RED, king: false};
+        else if(r > 4) board[r][c] = {color: BLACK, king: false};
+      }
+    }
+    current = RED; selected = null; flipped = false;
+    render();
+  }
+
+  function inBounds(r,c){ return r>=0 && r<SIZE && c>=0 && c<SIZE; }
+  function dirFor(color){ return color === RED ? 1 : -1; }
+
+  function movesFor(r, c, mustCaptureOnly = false){
+    const p = board[r][c];
+    if(!p) return [];
+    const res = [];
+    const dirs = [];
+    const d = dirFor(p.color);
+    dirs.push([d, -1], [d, 1]);
+    if(p.king) dirs.push([-d, -1], [-d, 1]);
+
+    if(!mustCaptureOnly){
+      for(const [dr, dc] of dirs){
+        const nr = r + dr, nc = c + dc;
+        if(inBounds(nr,nc) && !board[nr][nc]){
+          res.push({to:[nr,nc], capture:null});
+        }
+      }
+    }
+
+    for(const [dr, dc] of dirs){
+      const mr = r + dr, mc = c + dc;
+      const tr = r + 2*dr, tc = c + 2*dc;
+      if(inBounds(tr,tc) && board[mr] && board[mr][mc] && board[mr][mc]?.color && board[mr][mc].color !== p.color && !board[tr][tc]){
+        res.push({to:[tr,tc], capture:[mr,mc]});
+      }
+    }
+    return res;
+  }
+
+  function computeAllMoves(player){
+    const map = new Map();
+    let hasCapture = false;
+    for(let r=0;r<SIZE;r++){
+      for(let c=0;c<SIZE;c++){
+        const cell = board[r][c];
+        if(!cell || cell.color !== player) continue;
+        const pieceMoves = movesFor(r,c,false);
+        const captures = pieceMoves.filter(m => m.capture);
+        if(captures.length){ hasCapture = true; map.set(key(r,c), captures); }
+        else if(pieceMoves.length){ map.set(key(r,c), pieceMoves); }
+      }
+    }
+    if(hasCapture){
+      for(const [k, arr] of map){ map.set(k, arr.filter(m => m.capture)); }
+    }
+    return {map, hasCapture};
+  }
+
+  function key(r,c){ return `${r},${c}`; }
+  function parseKey(k){ const [r,c] = k.split(',').map(Number); return [r,c]; }
+
+  function render(){
+    boardEl.innerHTML = '';
+    const orderRows = flipped ? [...board.keys()].reverse() : [...board.keys()];
+
+    for(const rr of orderRows){
+      const row = board[rr];
+      const orderCols = flipped ? [...row.keys()].reverse() : [...row.keys()];
+      for(const cc of orderCols){
+        const r = rr, c = cc;
+        const isDark = (r + c) % 2 === 1;
+        const sq = document.createElement('div');
+        sq.className = `square ${isDark ? 'dark' : 'light'}`;
+        sq.setAttribute('role','gridcell');
+        sq.dataset.rc = key(r,c);
+
+        const piece = board[r][c];
+        if(piece){
+          const el = document.createElement('div');
+          el.className = `piece ${piece.color === RED ? 'red' : 'black'}${piece.king ? ' king' : ''}`;
+          el.title = `${piece.color === RED ? 'Red' : 'Black'}${piece.king ? ' (King)' : ''}`;
+          el.addEventListener('click', (e)=>{
+            e.stopPropagation();
+            handleSelect(r,c);
+          });
+          const hasRedSkin = getComputedStyle(document.documentElement).getPropertyValue('--skin-red');
+          const hasBlackSkin = getComputedStyle(document.documentElement).getPropertyValue('--skin-black');
+          if(piece.color===RED && hasRedSkin && hasRedSkin.trim()!=='') el.classList.add('has-skin');
+          if(piece.color===BLACK && hasBlackSkin && hasBlackSkin.trim()!=='') el.classList.add('has-skin');
+          sq.appendChild(el);
+        }
+
+        if(selected && selected.r===r && selected.c===c){
+          sq.firstChild?.classList.add('selected');
+        }
+
+        boardEl.appendChild(sq);
+      }
+    }
+
+    drawHints();
+
+    const piecesCount = countPieces();
+    const anyMoves = playerHasAnyMove(current);
+    if(piecesCount[RED] === 0 || !anyMoves){
+      const winner = piecesCount[RED] === 0 ? 'Black' : (current===RED ? 'Black' : 'Red');
+      statusEl.textContent = `${winner} wins! Start a new game?`;
+    } else {
+      const {hasCapture} = computeAllMoves(current);
+      if(hasCapture) statusEl.textContent = `${current===RED?'Red':'Black'} to move — capture required`;
+      else statusEl.textContent = `${current===RED?'Red':'Black'} to move`;
+    }
+  }
+
+  function playerHasAnyMove(player){
+    const {map} = computeAllMoves(player);
+    for(const arr of map.values()) if(arr.length) return true;
+    return false;
+  }
+
+  function countPieces(){
+    let red=0, black=0;
+    for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+      const p=board[r][c]; if(!p) continue; if(p.color===RED) red++; else black++;
+    }
+    return {[RED]: red, [BLACK]: black};
+  }
+
+  function handleSelect(r,c){
+    const p = board[r][c];
+    if(p && p.color === current){
+      selected = {r,c};
+      render();
+      return;
+    }
+    if(selected){
+      const legal = legalMovesFrom(selected.r, selected.c);
+      const found = legal.find(m => m.to[0]===r && m.to[1]===c);
+      if(found){
+        applyMove(selected.r, selected.c, found);
+      } else {
+        selected = null; render();
+      }
+    }
+  }
+
+  function legalMovesFrom(r,c){
+    const {map} = computeAllMoves(current);
+    const arr = map.get(key(r,c)) || [];
+    return arr;
+  }
+
+  function drawHints(){
+    if(!selected) return;
+    const legal = legalMovesFrom(selected.r, selected.c);
+    for(const m of legal){
+      const [tr, tc] = m.to;
+      const cell = findSquareEl(tr, tc);
+      if(!cell) continue;
+      if(m.capture){
+        const ring = document.createElement('div');
+        ring.className = 'capture-ring';
+        cell.appendChild(ring);
+      } else {
+        const dot = document.createElement('div');
+        dot.className = 'move-dot';
+        cell.appendChild(dot);
+      }
+      cell.addEventListener('click', ()=>applyMove(selected.r, selected.c, m), {once:true});
+    }
+  }
+
+  function findSquareEl(r,c){
+    return [...boardEl.children].find(el => el.dataset.rc === key(r,c));
+  }
+
+  // --------------- FX Overlay Helpers ---------------
+  function ensureFxRoot(){
+    let fxRoot = document.querySelector('.fx-root');
+    if(!fxRoot){ fxRoot = document.createElement('div'); fxRoot.className = 'fx-root'; document.body.appendChild(fxRoot); }
+    return fxRoot;
+  }
+  function overlayForCell(r,c){
+    const cell = findSquareEl(r,c); if(!cell) return null;
+    const rect = cell.getBoundingClientRect();
+    const wrap = document.createElement('div');
+    wrap.style.position = 'absolute';
+    wrap.style.left = rect.left + 'px';
+    wrap.style.top = rect.top + 'px';
+    wrap.style.width = rect.width + 'px';
+    wrap.style.height = rect.height + 'px';
+    ensureFxRoot().appendChild(wrap);
+    return wrap;
+  }
+  function createSplashAt(r, c){
+    const wrap = overlayForCell(r,c); if(!wrap) return;
+    const el = document.createElement('div');
+    el.className = 'splash';
+    wrap.appendChild(el);
+    if(TEST.mode){ wrap.remove(); return; }
+    el.addEventListener('animationend', ()=> wrap.remove(), {once:true});
+  }
+  function createBubblesAt(r, c){
+    const wrap = overlayForCell(r,c); if(!wrap) return;
+    const bucket = document.createElement('div');
+    bucket.className = 'bubbles';
+    wrap.appendChild(bucket);
+    const count = TEST.mode ? 1 : (6 + Math.floor(Math.random()*3));
+    for(let i=0;i<count;i++){
+      const b = document.createElement('div');
+      b.className = 'bubble';
+      const size = TEST.mode ? 6 : (5 + Math.random()*8);
+      const offset = TEST.mode ? 0 : (-35 + Math.random()*70);
+      const delay = TEST.mode ? 0 : (Math.random()*0.25);
+      const dur = TEST.mode ? 0.01 : (0.7 + Math.random()*0.6);
+      b.style.width = `${size}px`; b.style.height = `${size}px`;
+      b.style.left = `calc(50% + ${offset}px)`;
+      b.style.animationDelay = `${delay}s`;
+      b.style.animationDuration = `${dur}s`;
+      bucket.appendChild(b);
+    }
+    if(TEST.mode){ wrap.remove(); return; }
+    setTimeout(()=> wrap.remove(), 1600);
+  }
+
+  function applyMove(fr, fc, move){
+    const p = board[fr][fc];
+    const [tr, tc] = move.to;
+
+    board[tr][tc] = p; board[fr][fc] = null;
+    createSplashAt(tr, tc);
+    let didCapture = false;
+    if(move.capture){
+      const [cr, cc] = move.capture;
+      board[cr][cc] = null; didCapture = true;
+      createBubblesAt(cr, cc);
+    }
+    if(!p.king){
+      if(p.color===RED && tr===SIZE-1) p.king = true;
+      if(p.color===BLACK && tr===0) p.king = true;
+    }
+
+    if(didCapture){
+      selected = {r: tr, c: tc};
+      const nextCaps = movesFor(tr, tc, true).filter(m => m.capture);
+      if(nextCaps.length){
+        render();
+        for(const m of nextCaps){
+          const [nr,nc] = m.to; const cell = findSquareEl(nr,nc); if(!cell) continue;
+          cell.addEventListener('click', ()=>applyMove(tr, tc, m), {once:true});
+        }
+        return;
+      }
+    }
+
+    selected = null;
+    current = current === RED ? BLACK : RED;
+    render();
+  }
+
+  // Controls
+  controls.newGame.addEventListener('click', initBoard);
+  controls.flip.addEventListener('click', ()=>{ flipped = !flipped; render(); });
+
+  // Skins
+  function applySkins(){
+    const red = controls.redUrl.value.trim();
+    const black = controls.blackUrl.value.trim();
+    const root = document.documentElement;
+    root.style.setProperty('--skin-red', red ? `url("${cssEscapeUrl(red)}")` : '');
+    root.style.setProperty('--skin-black', black ? `url("${cssEscapeUrl(black)}")` : '');
+    try{ localStorage.setItem('checkers_skins', JSON.stringify({red, black})); }catch{}
+    render();
+  }
+  function clearSkins(){
+    const root = document.documentElement;
+    root.style.setProperty('--skin-red','');
+    root.style.setProperty('--skin-black','');
+    controls.redUrl.value=''; controls.blackUrl.value='';
+    try{ localStorage.removeItem('checkers_skins'); }catch{}
+    render();
+  }
+  controls.apply.addEventListener('click', applySkins);
+  controls.clear.addEventListener('click', clearSkins);
+
+  function cssEscapeUrl(u){ return String(u).replace(/"/g, '\\"').replace(/\)/g, '\\)'); }
+  function restoreSkins(){
+    try{
+      const s = JSON.parse(localStorage.getItem('checkers_skins')||'null');
+      if(s && (s.red||s.black)){
+        controls.redUrl.value = s.red||''; controls.blackUrl.value = s.black||'';
+        applySkins();
+      }
+    }catch{}
+  }
+
+  // Board click for empty squares
+  boardEl.addEventListener('click', (e)=>{
+    const cell = e.target.closest('.square');
+    if(!cell) return;
+    const [r,c] = parseKey(cell.dataset.rc);
+    handleSelect(r,c);
+  });
+
+  // Public API for tests
+  const Game = {
+    initBoard,
+    getBoard: () => board.map(row => row.map(cell => cell ? {...cell} : null)),
+    setBoard: (b) => { board = b.map(row => row.map(cell => cell ? {...cell} : null)); selected=null; render(); },
+    render,
+    getCurrent: () => current,
+    setCurrent: (c) => { current = c; render(); },
+    applyMoveDirect: (fr,fc,tr,tc) => {
+      const legal = legalMovesFrom(fr,fc);
+      const mv = legal.find(m => m.to[0]===tr && m.to[1]===tc);
+      if(!mv) throw new Error('Illegal move');
+      applyMove(fr,fc,mv);
+    },
+    countPieces,
+    computeAllMoves,
+    TEST
+  };
+  Object.defineProperty(window, 'Game', {value: Game, writable:false});
+
+  // Tests
+  function log(msg){ testOut.textContent += `${msg}\n`; }
+  function resetLog(){ testOut.textContent = ''; }
+  function assert(name, cond){ if(cond){ log(`✅ ${name}`); } else { log(`❌ ${name}`); throw new Error(name); } }
+
+  function runTests(){
+    resetLog();
+    TEST.mode = true;
+
+    Game.initBoard();
+    const counts1 = Game.countPieces();
+    assert('Initial Red pieces = 12', counts1['r'] === 12);
+    assert('Initial Black pieces = 12', counts1['b'] === 12);
+
+    const mAllStart = Game.computeAllMoves('r');
+    assert('Red has legal move at start', [...mAllStart.map.values()].some(v => v.length>0));
+    assert('No forced capture at start', mAllStart.hasCapture === false);
+
+    Game.applyMoveDirect(2,1,3,0); // simple move
+    const b2 = Game.getBoard();
+    assert('Piece moved to 3,0', !!b2[3][0] && b2[3][0].color==='r');
+
+    const empty = Array.from({length:8},()=>Array(8).fill(null));
+    empty[2][1] = {color:'r', king:false};
+    empty[3][2] = {color:'b', king:false};
+    board = empty; current='r'; selected=null; flipped=false; render();
+    const movesCap = computeAllMoves('r');
+    assert('Capture is available', movesCap.hasCapture === true);
+    Game.applyMoveDirect(2,1,4,3);
+    const b3 = Game.getBoard();
+    assert('Red landed on 4,3 after capture', !!b3[4][3] && b3[4][3].color==='r');
+    assert('Captured black removed from 3,2', !b3[3][2]);
+
+    const empty2 = Array.from({length:8},()=>Array(8).fill(null));
+    empty2[6][1] = {color:'r', king:false};
+    board = empty2; current='r'; selected=null; render();
+    Game.applyMoveDirect(6,1,7,2);
+    const b4 = Game.getBoard();
+    assert('Red became king on far row', !!b4[7][2] && b4[7][2].king === true);
+
+    log('All tests passed.');
+  }
+
+  controls.runTests.addEventListener('click', ()=>{
+    try { runTests(); } catch(err){ log(`\nTest run aborted: ${err.message}`); }
+  });
+  controls.toggleTestMode.addEventListener('click', ()=>{
+    TEST.mode = !TEST.mode;
+    testOut.textContent += `\nTest Mode: ${TEST.mode ? 'ON' : 'OFF'}\n`;
+  });
+
+  // Start
+  initBoard();
+  restoreSkins();
+})();
+</script>
+</body>
+</html>
